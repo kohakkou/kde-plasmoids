@@ -24,6 +24,9 @@ PlasmoidItem {
     property string controllerState: "absent"
     property string failure: ""
 
+    // Seconds until the next retry while there is no fresh reading
+    property int retryDelay: 5
+
     readonly property bool hasValue: root.percent >= 0
     readonly property bool stale: root.mouseState !== "ok"
 
@@ -129,6 +132,7 @@ PlasmoidItem {
         root.mouseState = m.state;
         if (m.state !== "ok")
             return;  // keep the last value, shown dimmed
+        root.retryDelay = 5;
 
         // A cable swap makes the gauge jump; start the median over.
         if (m.wired !== root.wired)
@@ -151,15 +155,21 @@ PlasmoidItem {
         onTriggered: root.refresh()
     }
 
-    // While there is no fresh reading (startup, mouse asleep) ask again every
-    // few seconds instead of waiting for the next minute; the query is tiny.
+    // While there is no fresh reading (startup, mouse asleep) ask again after
+    // 5 s, doubling up to a minute: a mouse can stay asleep for hours.
     Timer {
-        interval: 5000
+        interval: root.retryDelay * 1000
         running: root.mouseState !== "ok" && root.mouseState !== "absent"
                  && root.mouseState !== "noaccess"
         repeat: true
-        onTriggered: root.refresh()
+        onTriggered: {
+            root.retryDelay = Math.min(root.retryDelay * 2, 60);
+            root.refresh();
+        }
     }
 
-    onExpandedChanged: if (root.expanded) root.refresh()
+    onExpandedChanged: if (root.expanded) {
+        root.retryDelay = 5;
+        root.refresh();
+    }
 }
