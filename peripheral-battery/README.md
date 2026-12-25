@@ -25,8 +25,8 @@ D-input (`2dc8:6012`), which this widget does not use.
 
 ## How it gets the numbers
 
-`helper/` is a dependency-free Rust binary, run once a minute (every 5 s while
-there is no fresh reading):
+`helper/` is a dependency-free Rust binary, run once a minute (while there is no
+fresh reading, also after 5 s, doubling up to a minute):
 
 - It finds the receiver's hidraw node from sysfs (vendor/product ID plus the
   `0xFF02` vendor collection in its report descriptor).
