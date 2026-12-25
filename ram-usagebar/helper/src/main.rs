@@ -115,27 +115,24 @@ struct Index {
     by_alias: HashMap<String, AppInfo>,
 }
 
-fn desktop_index() -> Index {
-    let lang = env::var("LC_MESSAGES")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .or_else(|| env::var("LANG").ok())
-        .unwrap_or_default();
-    let lang = lang.split('.').next().unwrap_or("").to_string();
-
+/// Index of the entries in `dirs`. Earlier dirs win (user overrides system).
+fn index_dirs(dirs: &[PathBuf], lang: &str) -> Index {
     let mut idx = Index { by_id: HashMap::new(), by_alias: HashMap::new() };
-    // Earlier dirs win (user overrides system): walk them in reverse, overwrite ids.
-    for dir in app_dirs().iter().rev() {
+    for dir in dirs {
         let mut files = Vec::new();
         walk(dir, &mut files);
         for f in files {
-            let Some(e) = parse_desktop(&f) else { continue };
-            let info = AppInfo {
-                name: localized_name(&e, &lang),
-                icon: e.get("Icon").cloned().unwrap_or_default(),
-            };
             let rel = f.strip_prefix(dir).unwrap_or(&f).to_string_lossy();
             let id = rel.trim_end_matches(".desktop").replace('/', "-").to_lowercase();
+            // The system's version of an overridden entry is ignored, aliases included.
+            if idx.by_id.contains_key(&id) {
+                continue;
+            }
+            let Some(e) = parse_desktop(&f) else { continue };
+            let info = AppInfo {
+                name: localized_name(&e, lang),
+                icon: e.get("Icon").cloned().unwrap_or_default(),
+            };
             idx.by_id.insert(id, info.clone());
 
             if let Some(wm) = e.get("StartupWMClass") {
@@ -154,6 +151,16 @@ fn desktop_index() -> Index {
         }
     }
     idx
+}
+
+fn desktop_index() -> Index {
+    let lang = env::var("LC_MESSAGES")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .or_else(|| env::var("LANG").ok())
+        .unwrap_or_default();
+    let lang = lang.split('.').next().unwrap_or("").to_string();
+    index_dirs(&app_dirs(), &lang)
 }
 
 // --- process grouping ------------------------------------------------------------
@@ -270,7 +277,7 @@ fn top_apps(limit: usize) -> Vec<Group> {
             .and_then(|id| resolve(id, &idx))
             .or_else(|| {
                 let lc = comm.to_lowercase();
-                idx.by_alias.get(&lc).or_else(|| idx.by_id.get(&lc)).cloned()
+                idx.by_id.get(&lc).or_else(|| idx.by_alias.get(&lc)).cloned()
             })
             .or_else(|| known(&comm));
         let (key, name, icon) = match info {
@@ -351,6 +358,28 @@ mod tests {
         };
         assert_eq!(launcher("ghostty-surface-transient", &idx).unwrap().name, "Ghostty");
         assert!(launcher("unknown-thing", &idx).is_none());
+    }
+
+    #[test]
+    fn user_entries_override_system_ones() {
+        let root = env::temp_dir().join(format!("ram-usagebar-test-{}", std::process::id()));
+        let (user, system) = (root.join("user"), root.join("system"));
+        let write = |dir: &Path, file: &str, name: &str, exec: &str| {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join(file), format!("[Desktop Entry]\nName={name}\nExec={exec}\n")).unwrap();
+        };
+        write(&user, "editor.desktop", "My Editor", "/usr/bin/edit");
+        write(&system, "editor.desktop", "Editor", "/usr/bin/edit");
+        // A game shortcut starts the launcher's program, but isn't the launcher.
+        write(&user, "Game.desktop", "Game", "steam steam://rungameid/1");
+        write(&system, "steam.desktop", "Steam", "/usr/bin/steam");
+
+        let idx = index_dirs(&[user, system], "");
+        fs::remove_dir_all(&root).unwrap();
+
+        assert_eq!(idx.by_id["editor"].name, "My Editor");
+        assert_eq!(idx.by_alias["edit"].name, "My Editor");
+        assert_eq!(resolve("steam", &idx).unwrap().name, "Steam");
     }
 
     #[test]

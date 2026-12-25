@@ -18,7 +18,6 @@ PlasmoidItem {
     property bool wired: false
     property var history: []            // last few raw percents
     readonly property int historySize: 5
-    property date lastSeen: new Date(0)
 
     // controllerState: "connected" (X-input link up) | "idle" | "absent"
     property string controllerState: "absent"
@@ -140,7 +139,6 @@ PlasmoidItem {
         root.wired = m.wired;
         root.rawPercent = m.percent;
         root.millivolts = m.millivolts;
-        root.lastSeen = new Date();
         const h = root.history.concat([m.percent]);
         root.history = h.slice(Math.max(0, h.length - root.historySize));
         root.percent = root.median(root.history);
