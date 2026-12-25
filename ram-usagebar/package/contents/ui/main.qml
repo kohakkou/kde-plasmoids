@@ -85,7 +85,7 @@ PlasmoidItem {
     ]
 
     // --- data --------------------------------------------------------------
-    // Rust binary reading /proc; source in helper/ at the repo root, built by
+    // Rust binary reading /proc; source in ram-usagebar/helper, built by
     // ./install.sh into ../bin.
     readonly property string helperPath: decodeURIComponent(
         Qt.resolvedUrl("../bin/ram-usagebar-helper").toString().replace(/^file:\/\//, ""))
@@ -108,11 +108,6 @@ PlasmoidItem {
             disconnectSource(sourceName);
             root.consume(data);
         }
-
-        function exec(cmd) {
-            if (connectedSources.indexOf(cmd) === -1)
-                connectSource(cmd);
-        }
     }
 
     Plasma5Support.DataSource {
@@ -123,7 +118,8 @@ PlasmoidItem {
     }
 
     function refresh() {
-        reader.exec(root.command);
+        if (reader.connectedSources.indexOf(root.command) === -1)
+            reader.connectSource(root.command);
     }
 
     function openSystemMonitor() {
